@@ -3,10 +3,7 @@ package com.example.photowatermark.domain
 import java.io.File
 
 /**
- * UseCase для полного цикла обработки снимка:
- * 1. Сохранение текста в историю (при наличии).
- * 2. Геокодирование адреса (если активен пресет).
- * 3. Формирование штампа и двойное сохранение.
+ * UseCase для полного цикла обработки снимка с точностью GPS.
  */
 class ProcessWatermarkPhotoUseCase(
     private val addressRepository: AddressRepository,
@@ -17,7 +14,8 @@ class ProcessWatermarkPhotoUseCase(
         photoFile: File,
         latitude: Double,
         longitude: Double,
-        presets: WatermarkPresets,
+        accuracy: Float? = null,
+        presets: WatermarkPresets = WatermarkPresets(),
         timestamp: Long = System.currentTimeMillis()
     ): Result<SavePhotoResult> {
         return runCatching {
@@ -33,6 +31,7 @@ class ProcessWatermarkPhotoUseCase(
                 originalFile = photoFile,
                 latitude = latitude,
                 longitude = longitude,
+                accuracy = accuracy,
                 timestamp = timestamp,
                 addressText = addressText,
                 presets = presets

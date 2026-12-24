@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import com.example.photowatermark.R
 import com.example.photowatermark.domain.AddressFormatOption
 import com.example.photowatermark.domain.CoordinateFormatOption
@@ -34,7 +35,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Реализация [PhotoRepository] по ТЗ с настраиваемым порядком строк.
+ * Реализация [PhotoRepository] с динамической точностью GPS и двойным сохранением.
  */
 class AndroidPhotoRepository(
     private val context: Context
@@ -57,7 +58,6 @@ class AndroidPhotoRepository(
         val presets = photo.presets
         val lines = mutableListOf<String>()
 
-        // Наполнение строк в соответствии со свойством lineOrder
         for (lineType in presets.lineOrder) {
             when (lineType) {
                 WatermarkLineType.DATE_TIME -> {
@@ -73,7 +73,7 @@ class AndroidPhotoRepository(
                     }
                 }
                 WatermarkLineType.COORDINATES -> {
-                    val coordText = formatCoordinateText(presets.coordinateFormat, photo.latitude, photo.longitude)
+                    val coordText = formatCoordinateText(presets.coordinateFormat, photo.latitude, photo.longitude, photo.accuracy)
                     if (!coordText.isNullOrBlank()) {
                         lines.add(coordText)
                     }
@@ -198,15 +198,24 @@ class AndroidPhotoRepository(
             }
         }
 
+        // --- ГЕНЕРАЦИЯ ГАРАНТИРОВАННО УНИКАЛЬНОГО ИМЕНИ ФАЙЛА С ПРЕФИКСОМ 'draw' ---
         val internalDir = File(context.filesDir, "WatermarkedPhotos").apply { mkdirs() }
-        val fileName = "WM_${System.currentTimeMillis()}.jpg"
+        val prefix = if (file.name.startsWith("draw_") || file.name.startsWith("DRAWN_")) "draw" else "WM"
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val uniqueUuid = java.util.UUID.randomUUID().toString().take(8)
+        val fileName = "${prefix}_${timeStamp}_${uniqueUuid}.jpg"
         val internalFile = File(internalDir, fileName)
 
         FileOutputStream(internalFile).use { out ->
             mutableBitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
         }
 
-        val galleryUri = saveToGallery(mutableBitmap, fileName)
+        val galleryUri = if (!presets.customFolderUri.isNullOrBlank()) {
+            saveToCustomFolder(mutableBitmap, fileName, presets.customFolderUri)
+        } else {
+            saveToGallery(mutableBitmap, fileName)
+        }
+
         mutableBitmap.recycle()
 
         SavePhotoResult(
@@ -214,6 +223,21 @@ class AndroidPhotoRepository(
             galleryUriString = galleryUri?.toString(),
             watermarkPhoto = photo
         )
+    }
+
+    private fun saveToCustomFolder(bitmap: Bitmap, fileName: String, treeUriString: String): Uri? {
+        return try {
+            val treeUri = Uri.parse(treeUriString)
+            val pickedDir = DocumentFile.fromTreeUri(context, treeUri) ?: return saveToGallery(bitmap, fileName)
+            val newFile = pickedDir.createFile("image/jpeg", fileName) ?: return saveToGallery(bitmap, fileName)
+
+            context.contentResolver.openOutputStream(newFile.uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+            newFile.uri
+        } catch (_: Exception) {
+            saveToGallery(bitmap, fileName)
+        }
     }
 
     private fun decodeBitmapWithOrientation(file: File): Bitmap? {
@@ -279,7 +303,7 @@ class AndroidPhotoRepository(
         }
     }
 
-    private fun formatCoordinateText(option: CoordinateFormatOption, lat: Double, lon: Double): String? {
+    private fun formatCoordinateText(option: CoordinateFormatOption, lat: Double, lon: Double, accuracy: Float?): String? {
         val latDirection = if (lat >= 0) "N" else "S"
         val lonDirection = if (lon >= 0) "E" else "W"
         val absLat = kotlin.math.abs(lat)
@@ -293,18 +317,24 @@ class AndroidPhotoRepository(
         val lonMin = ((absLon - lonDeg) * 60).toInt()
         val lonSec = (absLon - lonDeg - lonMin / 60.0) * 3600.0
 
+        val accuracyStr = if (accuracy != null && accuracy > 0f) {
+            String.format(Locale.US, "±%.2fm", accuracy)
+        } else {
+            "±10,00m"
+        }
+
         return when (option) {
-            CoordinateFormatOption.DECIMAL_METERS -> String.format(Locale.US, "%.7f%s %.7f%s ±100,00m", absLat, latDirection, absLon, lonDirection)
+            CoordinateFormatOption.DECIMAL_METERS -> String.format(Locale.US, "%.7f%s %.7f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
             CoordinateFormatOption.DMS_EXACT -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
-            CoordinateFormatOption.DMS_EXACT_METERS -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s ±100,00m", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
+            CoordinateFormatOption.DMS_EXACT_METERS -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
             CoordinateFormatOption.DECIMAL_SHORT -> String.format(Locale.US, "%.4f%s %.4f%s", absLat, latDirection, absLon, lonDirection)
-            CoordinateFormatOption.DECIMAL_SHORT_METERS -> String.format(Locale.US, "%.4f%s %.4f%s ±100,00m", absLat, latDirection, absLon, lonDirection)
+            CoordinateFormatOption.DECIMAL_SHORT_METERS -> String.format(Locale.US, "%.4f%s %.4f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
             CoordinateFormatOption.DMS_MEDIUM -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
-            CoordinateFormatOption.DMS_MEDIUM_METERS -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s ±100,00m", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
+            CoordinateFormatOption.DMS_MEDIUM_METERS -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
             CoordinateFormatOption.DMS_SIMPLE -> String.format(Locale.US, "%d°%d'%.0f\"%s %d°%d'%.0f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
             CoordinateFormatOption.DECIMAL_6DIGITS -> String.format(Locale.US, "%.5f%s %.5f%s", absLat, latDirection, absLon, lonDirection)
             CoordinateFormatOption.DECIMAL_7DIGITS -> String.format(Locale.US, "%.6f%s %.6f%s", absLat, latDirection, absLon, lonDirection)
-            CoordinateFormatOption.DECIMAL_7DIGITS_METERS -> String.format(Locale.US, "%.6f%s %.6f%s ±100,00m", absLat, latDirection, absLon, lonDirection)
+            CoordinateFormatOption.DECIMAL_7DIGITS_METERS -> String.format(Locale.US, "%.6f%s %.6f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
             CoordinateFormatOption.SIGNED_DECIMAL -> String.format(Locale.US, "%+.4f%s %+.4f%s", lat, latDirection, lon, lonDirection)
             CoordinateFormatOption.N_E_DECIMAL -> String.format(Locale.US, "%s%d° %.3f, %s%d° %.3f", latDirection, latDeg, (absLat - latDeg) * 60, lonDirection, lonDeg, (absLon - lonDeg) * 60)
             CoordinateFormatOption.UTM_FORMAT -> "35T 634995 5207025"

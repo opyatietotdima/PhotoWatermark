@@ -15,7 +15,8 @@ sealed interface WatermarkUiState {
     data class CustomTextInputNeeded(
         val tempPhotoFile: File,
         val latitude: Double,
-        val longitude: Double
+        val longitude: Double,
+        val accuracy: Float? = null
     ) : WatermarkUiState
 
     data object Processing : WatermarkUiState

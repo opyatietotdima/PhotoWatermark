@@ -25,7 +25,9 @@ data class WatermarkPresets(
         WatermarkLineType.ADDRESS,
         WatermarkLineType.COORDINATES,
         WatermarkLineType.CUSTOM_TEXT
-    )
+    ),
+    val enableDrawing: Boolean = false,
+    val customFolderUri: String? = null
 ) {
     val showDate: Boolean get() = dateFormat != DateFormatOption.NONE
     val showTime: Boolean get() = dateFormat != DateFormatOption.NONE

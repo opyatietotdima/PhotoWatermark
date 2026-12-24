@@ -1,5 +1,6 @@
 package com.example.photowatermark.ui.dialogs
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -57,9 +59,6 @@ import com.example.photowatermark.domain.WatermarkPresets
 import java.io.File
 import java.io.FileOutputStream
 
-/**
- * Перемещение по порядку только для активных категорий (если не выбрано "Нет").
- */
 private fun WatermarkPresets.isLineActive(lineType: WatermarkLineType): Boolean {
     return when (lineType) {
         WatermarkLineType.DATE_TIME -> dateFormat != DateFormatOption.NONE
@@ -69,6 +68,9 @@ private fun WatermarkPresets.isLineActive(lineType: WatermarkLineType): Boolean 
     }
 }
 
+/**
+ * Диалог "Настройки" с выбором папки сохранения (OpenDocumentTree) и персистентными правами.
+ */
 @Composable
 fun StampSettingsDialog(
     presets: WatermarkPresets,
@@ -80,6 +82,21 @@ fun StampSettingsDialog(
 
     var activeSelectionDialog by remember { mutableStateOf<SelectionDialogType?>(null) }
     var logoErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Лаунчер выбора папки с сохранением персистентных прав
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, takeFlags)
+                onPresetsChanged(presets.copy(customFolderUri = uri.toString()))
+            } catch (_: Exception) {
+                onPresetsChanged(presets.copy(customFolderUri = uri.toString()))
+            }
+        }
+    }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -128,14 +145,69 @@ fun StampSettingsDialog(
                     )
                 }
 
-
-
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 ) {
+                    // --- ВЫБОР ПАПКИ СОХРАНЕНИЯ (SAF) ---
+                    Text("📁 Папка сохранения фото", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (presets.customFolderUri != null) "Папка: ${presets.customFolderUri}" else "По умолчанию: Галерея (Pictures/PhotoWatermark)",
+                        fontSize = 13.sp,
+                        color = Color.Gray
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { folderPickerLauncher.launch(null) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00A8E8)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Выбрать папку", fontSize = 13.sp)
+                        }
+
+                        if (presets.customFolderUri != null) {
+                            OutlinedButton(
+                                onClick = { onPresetsChanged(presets.copy(customFolderUri = null)) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Сбросить", fontSize = 13.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // --- ЧЕК-БОКС «РИСОВАТЬ НА ФОТО» ---
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Рисовать на фото", fontWeight = FontWeight.Bold)
+                            Text("Редактировать пальцем после съемки", fontSize = 12.sp, color = Color.Gray)
+                        }
+                        Switch(
+                            checked = presets.enableDrawing,
+                            onCheckedChange = { checked ->
+                                onPresetsChanged(presets.copy(enableDrawing = checked))
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     val activeLinesSummary = presets.lineOrder
                         .filter { presets.isLineActive(it) }
                         .joinToString(" ➔ ") { it.displayName }
@@ -354,7 +426,7 @@ private fun ReorderLineOrderDialog(
 
                 if (activeOrderList.isEmpty()) {
                     Text(
-                        text = "Нет активных элементов для переупорядочивания. Включите дату, адрес или кастомный текст в настройках.",
+                        text = "Нет активных элементов для переупорядочивания.",
                         color = Color.Gray,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(vertical = 12.dp)

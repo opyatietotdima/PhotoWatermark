@@ -26,10 +26,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -87,6 +86,13 @@ fun WatermarkScreen(
     var tempPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
+    // Состояние холста рисования
+    var isDrawingActive by remember { mutableStateOf(false) }
+    var tempCleanCacheFile by remember { mutableStateOf<File?>(null) }
+    var currentLat by remember { mutableStateOf(47.0029789) }
+    var currentLon by remember { mutableStateOf(28.7757716) }
+    var currentAccuracy by remember { mutableStateOf<Float?>(null) }
+
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -96,11 +102,22 @@ fun WatermarkScreen(
                 val location = locationProvider.getCurrentLocation()
                 val lat = location?.latitude ?: 47.0029789
                 val lon = location?.longitude ?: 28.7757716
-                viewModel.onPhotoCaptured(
-                    photoFile = file,
-                    latitude = lat,
-                    longitude = lon
-                )
+                val acc = location?.accuracy
+                currentLat = lat
+                currentLon = lon
+                currentAccuracy = acc
+
+                if (presets.enableDrawing) {
+                    tempCleanCacheFile = file
+                    isDrawingActive = true
+                } else {
+                    viewModel.onPhotoCaptured(
+                        photoFile = file,
+                        latitude = lat,
+                        longitude = lon,
+                        accuracy = acc
+                    )
+                }
             }
         }
     }
@@ -156,6 +173,25 @@ fun WatermarkScreen(
         }
     }
 
+    if (isDrawingActive && tempCleanCacheFile != null) {
+        DrawingEditorScreen(
+            basePhotoFile = tempCleanCacheFile!!,
+            onDrawingCompleted = { mergedFile ->
+                isDrawingActive = false
+                viewModel.onPhotoCaptured(
+                    photoFile = mergedFile,
+                    latitude = currentLat,
+                    longitude = currentLon,
+                    accuracy = currentAccuracy
+                )
+            },
+            onCancel = {
+                isDrawingActive = false
+            }
+        )
+        return
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -206,10 +242,20 @@ fun WatermarkScreen(
                                 Text("• GPS: ${presets.coordinateFormat.displayName}")
                                 Text("• Разрешение: ${presets.resolutionOption.displayName}")
                                 Text("• Кастомный текст: ${if (presets.enableCustomText) "Включен" else "Выключен"}")
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = presets.enableDrawing,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePresets { it.copy(enableDrawing = checked) }
+                                        }
+                                    )
+                                    Text("Рисовать на фото после снимка", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
 
-                        // Интерактивный Drag-and-Drop штампа на экране
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -248,7 +294,7 @@ fun WatermarkScreen(
                     var inputCustomText by remember { mutableStateOf(presets.customText ?: "") }
 
                     AlertDialog(
-                        onDismissRequest = { /* Обязательный шаг */ },
+                        onDismissRequest = { /* Обязательное действие */ },
                         title = { Text("Кастомный текст", color = Color(0xFF00A8E8), fontWeight = FontWeight.Bold) },
                         text = {
                             Column {
@@ -336,15 +382,15 @@ fun WatermarkScreen(
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
-                                    text = "✅ Фото успешно сохранено двойным способом:",
+                                    text = "✅ Фото успешно сохранено:",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF0288D1)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("📁 Папка приложения: ${saveResult.internalFile.name}")
+                                Text("📁 Файл приложения: ${saveResult.internalFile.name}")
                                 if (!saveResult.galleryUriString.isNullOrBlank()) {
-                                    Text("🖼️ Галерея: Сохранено в Pictures/PhotoWatermark")
+                                    Text("🖼️ Место сохранения: ${saveResult.galleryUriString}")
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -392,7 +438,6 @@ fun WatermarkScreen(
             }
         }
 
-        // Диалог "Настройки" по скриншотам
         if (showSettingsDialog) {
             StampSettingsDialog(
                 presets = presets,
@@ -405,9 +450,10 @@ fun WatermarkScreen(
 }
 
 private fun createTempImageFile(context: Context): Pair<File, Uri> {
-    val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+    val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+    val uniqueId = java.util.UUID.randomUUID().toString().take(8)
     val storageDir = context.getExternalFilesDir("Pictures")
-    val file = File.createTempFile("JPEG_${timeStamp}_", ".jpg", storageDir)
+    val file = File.createTempFile("JPEG_${timeStamp}_${uniqueId}_", ".jpg", storageDir)
     val uri = FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",

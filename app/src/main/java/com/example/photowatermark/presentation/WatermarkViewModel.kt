@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * ViewModel для управления всеми настройками штампа, камеры и драг-энд-дроп позиционирования.
+ * ViewModel для управления обработкой снимков с геоданными и точностью GPS.
  */
 class WatermarkViewModel(
     private val processWatermarkPhotoUseCase: ProcessWatermarkPhotoUseCase,
@@ -57,7 +57,7 @@ class WatermarkViewModel(
     }
 
     fun setCustomLogoFile(file: File?): Boolean {
-        if (file != null && file.length() > 1024 * 1024) { // Строго до 1 МБ
+        if (file != null && file.length() > 1024 * 1024) {
             _errorMessage.value = "Размер логотипа не должен превышать 1 МБ!"
             return false
         }
@@ -81,19 +81,22 @@ class WatermarkViewModel(
     fun onPhotoCaptured(
         photoFile: File,
         latitude: Double,
-        longitude: Double
+        longitude: Double,
+        accuracy: Float? = null
     ) {
         if (_presets.value.enableCustomText) {
             _uiState.value = WatermarkUiState.CustomTextInputNeeded(
                 tempPhotoFile = photoFile,
                 latitude = latitude,
-                longitude = longitude
+                longitude = longitude,
+                accuracy = accuracy
             )
         } else {
             processPhotoInternal(
                 photoFile = photoFile,
                 latitude = latitude,
                 longitude = longitude,
+                accuracy = accuracy,
                 presets = _presets.value
             )
         }
@@ -103,6 +106,7 @@ class WatermarkViewModel(
         photoFile: File,
         latitude: Double,
         longitude: Double,
+        accuracy: Float? = null,
         customText: String
     ) {
         val updatedPresets = _presets.value.copy(
@@ -113,6 +117,7 @@ class WatermarkViewModel(
             photoFile = photoFile,
             latitude = latitude,
             longitude = longitude,
+            accuracy = accuracy,
             presets = updatedPresets
         )
     }
@@ -121,6 +126,7 @@ class WatermarkViewModel(
         photoFile: File,
         latitude: Double,
         longitude: Double,
+        accuracy: Float?,
         presets: WatermarkPresets
     ) {
         viewModelScope.launch {
@@ -129,6 +135,7 @@ class WatermarkViewModel(
                 photoFile = photoFile,
                 latitude = latitude,
                 longitude = longitude,
+                accuracy = accuracy,
                 presets = presets
             )
             _uiState.value = result.fold(
