@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /**
- * Класс для получения точного местоположения пользователя.
+ * Класс для получения точного местоположения пользователя с приоритетом GPS_PROVIDER.
  */
 class LocationProvider(private val context: Context) {
 
@@ -25,12 +25,12 @@ class LocationProvider(private val context: Context) {
         val lastNetwork = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
 
         val bestLastKnown = when {
-            lastGps != null && lastNetwork != null -> if (lastGps.time > lastNetwork.time) lastGps else lastNetwork
             lastGps != null -> lastGps
-            else -> lastNetwork
+            lastNetwork != null -> lastNetwork
+            else -> null
         }
 
-        if (bestLastKnown != null && System.currentTimeMillis() - bestLastKnown.time < 2 * 60 * 1000) {
+        if (bestLastKnown != null && System.currentTimeMillis() - bestLastKnown.time < 60 * 1000) {
             return@withContext bestLastKnown
         }
 

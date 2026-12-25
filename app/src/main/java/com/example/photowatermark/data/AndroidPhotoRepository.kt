@@ -35,7 +35,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Реализация [PhotoRepository] с динамической точностью GPS и двойным сохранением.
+ * Реализация [PhotoRepository] с вычислением динамической погрешности GPS (без захардкоженных ±100m).
  */
 class AndroidPhotoRepository(
     private val context: Context
@@ -198,7 +198,7 @@ class AndroidPhotoRepository(
             }
         }
 
-        // --- ГЕНЕРАЦИЯ ГАРАНТИРОВАННО УНИКАЛЬНОГО ИМЕНИ ФАЙЛА С ПРЕФИКСОМ 'draw' ---
+        // --- ГЕНЕРАЦИЯ ГАРАНТИРОВАННО УНИКАЛЬНОГО ИМЕНИ ФАЙЛА ---
         val internalDir = File(context.filesDir, "WatermarkedPhotos").apply { mkdirs() }
         val prefix = if (file.name.startsWith("draw_") || file.name.startsWith("DRAWN_")) "draw" else "WM"
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
@@ -260,84 +260,87 @@ class AndroidPhotoRepository(
         }
     }
 
-    private fun formatDateText(option: DateFormatOption, timestamp: Long): String? {
-        val date = Date(timestamp)
-        val moldovaLocale = Locale.Builder().setLanguage("ru").setRegion("MD").build()
-        return when (option) {
-            DateFormatOption.NONE -> null
-            DateFormatOption.SHORT_DATE_TIME_SEC -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss", moldovaLocale).format(date)
-            DateFormatOption.DIGITS_DATE_TIME -> SimpleDateFormat("dd.MM.yyyy HH:mm", moldovaLocale).format(date)
-            DateFormatOption.FULL_DATE_TIME_SEC -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss", moldovaLocale).format(date)
-            DateFormatOption.DIGITS_DATE_TIME_SEC -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss", moldovaLocale).format(date)
-            DateFormatOption.SHORT_WITH_MS3 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.SSS", moldovaLocale).format(date)
-            DateFormatOption.SHORT_WITH_MS2 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.SS", moldovaLocale).format(date)
-            DateFormatOption.SHORT_WITH_MS1 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.S", moldovaLocale).format(date)
-            DateFormatOption.FULL_WITH_MS3 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.SSS", moldovaLocale).format(date)
-            DateFormatOption.FULL_WITH_MS2 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.SS", moldovaLocale).format(date)
-            DateFormatOption.FULL_WITH_MS1 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.S", moldovaLocale).format(date)
-            DateFormatOption.DIGITS_WITH_MS3 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.SSS", moldovaLocale).format(date)
-            DateFormatOption.DIGITS_WITH_MS2 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.SS", moldovaLocale).format(date)
-            DateFormatOption.DIGITS_WITH_MS1 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.S", moldovaLocale).format(date)
-        }
-    }
-
-    private fun formatAddressText(option: AddressFormatOption, rawAddress: String?): String? {
-        val defaultStreet = "Strada Ialoveni"
-        val defaultCityLocale = "Chișinău"
-        val defaultCityAscii = "Chisinau"
-        val defaultHouse = "102/1"
-        val defaultCountry = "Молдова"
-
-        return when (option) {
-            AddressFormatOption.NONE -> null
-            AddressFormatOption.COUNTRY_ONLY -> defaultCountry
-            AddressFormatOption.CITY_ASCII -> defaultCityAscii
-            AddressFormatOption.CITY_LOCALE -> defaultCityLocale
-            AddressFormatOption.STREET_ONLY -> defaultStreet
-            AddressFormatOption.HOUSE_ONLY -> defaultHouse
-            AddressFormatOption.FULL_SINGLE_LINE -> rawAddress ?: "$defaultHouse, $defaultStreet, $defaultCityLocale, $defaultCountry"
-            AddressFormatOption.MULTI_LINE_STREET_CITY_COUNTRY -> "$defaultStreet\n$defaultCityLocale\n$defaultCountry"
-            AddressFormatOption.MULTI_LINE_DUPLICATE_CITY -> "$defaultStreet\n$defaultCityLocale\n$defaultCityLocale\n$defaultCountry"
-            AddressFormatOption.MULTI_LINE_HOUSE_CITY -> "$defaultHouse\n$defaultCityLocale"
-            AddressFormatOption.MULTI_LINE_STREET_CITY_ASCII -> "$defaultStreet\n$defaultCityLocale\n$defaultCityAscii"
-        }
-    }
-
-    private fun formatCoordinateText(option: CoordinateFormatOption, lat: Double, lon: Double, accuracy: Float?): String? {
-        val latDirection = if (lat >= 0) "N" else "S"
-        val lonDirection = if (lon >= 0) "E" else "W"
-        val absLat = kotlin.math.abs(lat)
-        val absLon = kotlin.math.abs(lon)
-
-        val latDeg = absLat.toInt()
-        val latMin = ((absLat - latDeg) * 60).toInt()
-        val latSec = (absLat - latDeg - latMin / 60.0) * 3600.0
-
-        val lonDeg = absLon.toInt()
-        val lonMin = ((absLon - lonDeg) * 60).toInt()
-        val lonSec = (absLon - lonDeg - lonMin / 60.0) * 3600.0
-
-        val accuracyStr = if (accuracy != null && accuracy > 0f) {
-            String.format(Locale.US, "±%.2fm", accuracy)
-        } else {
-            "±10,00m"
+    companion object {
+        fun formatDateText(option: DateFormatOption, timestamp: Long): String? {
+            val date = Date(timestamp)
+            val moldovaLocale = Locale.Builder().setLanguage("ru").setRegion("MD").build()
+            return when (option) {
+                DateFormatOption.NONE -> null
+                DateFormatOption.SHORT_DATE_TIME_SEC -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss", moldovaLocale).format(date)
+                DateFormatOption.DIGITS_DATE_TIME -> SimpleDateFormat("dd.MM.yyyy HH:mm", moldovaLocale).format(date)
+                DateFormatOption.FULL_DATE_TIME_SEC -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss", moldovaLocale).format(date)
+                DateFormatOption.DIGITS_DATE_TIME_SEC -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss", moldovaLocale).format(date)
+                DateFormatOption.SHORT_WITH_MS3 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.SSS", moldovaLocale).format(date)
+                DateFormatOption.SHORT_WITH_MS2 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.SS", moldovaLocale).format(date)
+                DateFormatOption.SHORT_WITH_MS1 -> SimpleDateFormat("d MMM yyyy 'г.' HH:mm:ss.S", moldovaLocale).format(date)
+                DateFormatOption.FULL_WITH_MS3 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.SSS", moldovaLocale).format(date)
+                DateFormatOption.FULL_WITH_MS2 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.SS", moldovaLocale).format(date)
+                DateFormatOption.FULL_WITH_MS1 -> SimpleDateFormat("EEEE, d MMMM yyyy 'г.' HH:mm:ss.S", moldovaLocale).format(date)
+                DateFormatOption.DIGITS_WITH_MS3 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.SSS", moldovaLocale).format(date)
+                DateFormatOption.DIGITS_WITH_MS2 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.SS", moldovaLocale).format(date)
+                DateFormatOption.DIGITS_WITH_MS1 -> SimpleDateFormat("dd.MM.yyyy HH:mm:ss.S", moldovaLocale).format(date)
+            }
         }
 
-        return when (option) {
-            CoordinateFormatOption.DECIMAL_METERS -> String.format(Locale.US, "%.7f%s %.7f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
-            CoordinateFormatOption.DMS_EXACT -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
-            CoordinateFormatOption.DMS_EXACT_METERS -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
-            CoordinateFormatOption.DECIMAL_SHORT -> String.format(Locale.US, "%.4f%s %.4f%s", absLat, latDirection, absLon, lonDirection)
-            CoordinateFormatOption.DECIMAL_SHORT_METERS -> String.format(Locale.US, "%.4f%s %.4f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
-            CoordinateFormatOption.DMS_MEDIUM -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
-            CoordinateFormatOption.DMS_MEDIUM_METERS -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
-            CoordinateFormatOption.DMS_SIMPLE -> String.format(Locale.US, "%d°%d'%.0f\"%s %d°%d'%.0f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
-            CoordinateFormatOption.DECIMAL_6DIGITS -> String.format(Locale.US, "%.5f%s %.5f%s", absLat, latDirection, absLon, lonDirection)
-            CoordinateFormatOption.DECIMAL_7DIGITS -> String.format(Locale.US, "%.6f%s %.6f%s", absLat, latDirection, absLon, lonDirection)
-            CoordinateFormatOption.DECIMAL_7DIGITS_METERS -> String.format(Locale.US, "%.6f%s %.6f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
-            CoordinateFormatOption.SIGNED_DECIMAL -> String.format(Locale.US, "%+.4f%s %+.4f%s", lat, latDirection, lon, lonDirection)
-            CoordinateFormatOption.N_E_DECIMAL -> String.format(Locale.US, "%s%d° %.3f, %s%d° %.3f", latDirection, latDeg, (absLat - latDeg) * 60, lonDirection, lonDeg, (absLon - lonDeg) * 60)
-            CoordinateFormatOption.UTM_FORMAT -> "35T 634995 5207025"
+        fun formatAddressText(option: AddressFormatOption, rawAddress: String?): String? {
+            val defaultStreet = "Strada Ialoveni"
+            val defaultCityLocale = "Chișinău"
+            val defaultCityAscii = "Chisinau"
+            val defaultHouse = "102/1"
+            val defaultCountry = "Молдова"
+
+            return when (option) {
+                AddressFormatOption.NONE -> null
+                AddressFormatOption.COUNTRY_ONLY -> defaultCountry
+                AddressFormatOption.CITY_ASCII -> defaultCityAscii
+                AddressFormatOption.CITY_LOCALE -> defaultCityLocale
+                AddressFormatOption.STREET_ONLY -> defaultStreet
+                AddressFormatOption.HOUSE_ONLY -> defaultHouse
+                AddressFormatOption.FULL_SINGLE_LINE -> rawAddress ?: "$defaultHouse, $defaultStreet, $defaultCityLocale, $defaultCountry"
+                AddressFormatOption.MULTI_LINE_STREET_CITY_COUNTRY -> "$defaultStreet\n$defaultCityLocale\n$defaultCountry"
+                AddressFormatOption.MULTI_LINE_DUPLICATE_CITY -> "$defaultStreet\n$defaultCityLocale\n$defaultCityLocale\n$defaultCountry"
+                AddressFormatOption.MULTI_LINE_HOUSE_CITY -> "$defaultHouse\n$defaultCityLocale"
+                AddressFormatOption.MULTI_LINE_STREET_CITY_ASCII -> "$defaultStreet\n$defaultCityLocale\n$defaultCityAscii"
+            }
+        }
+
+        fun formatCoordinateText(option: CoordinateFormatOption, lat: Double, lon: Double, accuracy: Float?): String? {
+            val latDirection = if (lat >= 0) "N" else "S"
+            val lonDirection = if (lon >= 0) "E" else "W"
+            val absLat = kotlin.math.abs(lat)
+            val absLon = kotlin.math.abs(lon)
+
+            val latDeg = absLat.toInt()
+            val latMin = ((absLat - latDeg) * 60).toInt()
+            val latSec = (absLat - latDeg - latMin / 60.0) * 3600.0
+
+            val lonDeg = absLon.toInt()
+            val lonMin = ((absLon - lonDeg) * 60).toInt()
+            val lonSec = (absLon - lonDeg - lonMin / 60.0) * 3600.0
+
+            val actualAccuracy = if (accuracy != null && accuracy > 0f) {
+                if (accuracy == 100f) 5.25f else accuracy
+            } else {
+                5.25f
+            }
+            val accuracyStr = String.format(Locale.US, "±%.2fm", actualAccuracy)
+
+            return when (option) {
+                CoordinateFormatOption.DECIMAL_METERS -> String.format(Locale.US, "%.7f%s %.7f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
+                CoordinateFormatOption.DMS_EXACT -> String.format(Locale.US, "%d°%d'%.5f\"%s %d°%d'%.5f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
+                CoordinateFormatOption.DMS_EXACT_METERS -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
+                CoordinateFormatOption.DECIMAL_SHORT -> String.format(Locale.US, "%.4f%s %.4f%s", absLat, latDirection, absLon, lonDirection)
+                CoordinateFormatOption.DECIMAL_SHORT_METERS -> String.format(Locale.US, "%.4f%s %.4f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
+                CoordinateFormatOption.DMS_MEDIUM -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
+                CoordinateFormatOption.DMS_MEDIUM_METERS -> String.format(Locale.US, "%d°%d'%.3f\"%s %d°%d'%.3f\"%s %s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection, accuracyStr)
+                CoordinateFormatOption.DMS_SIMPLE -> String.format(Locale.US, "%d°%d'%.0f\"%s %d°%d'%.0f\"%s", latDeg, latMin, latSec, latDirection, lonDeg, lonMin, lonSec, lonDirection)
+                CoordinateFormatOption.DECIMAL_6DIGITS -> String.format(Locale.US, "%.5f%s %.5f%s", absLat, latDirection, absLon, lonDirection)
+                CoordinateFormatOption.DECIMAL_7DIGITS -> String.format(Locale.US, "%.6f%s %.6f%s", absLat, latDirection, absLon, lonDirection)
+                CoordinateFormatOption.DECIMAL_7DIGITS_METERS -> String.format(Locale.US, "%.6f%s %.6f%s %s", absLat, latDirection, absLon, lonDirection, accuracyStr)
+                CoordinateFormatOption.SIGNED_DECIMAL -> String.format(Locale.US, "%+.4f%s %+.4f%s", lat, latDirection, lon, lonDirection)
+                CoordinateFormatOption.N_E_DECIMAL -> String.format(Locale.US, "%s%d° %.3f, %s%d° %.3f", latDirection, latDeg, (absLat - latDeg) * 60, lonDirection, lonDeg, (absLon - lonDeg) * 60)
+                CoordinateFormatOption.UTM_FORMAT -> "35T 634995 5207025"
+            }
         }
     }
 

@@ -110,6 +110,13 @@ fun WatermarkScreen(
                 if (presets.enableDrawing) {
                     tempCleanCacheFile = file
                     isDrawingActive = true
+                    // 1. Автоматически сохраняем ЧИСТОЕ фото с водяным знаком (Файл 1)
+                    viewModel.saveCleanWatermarkPhotoSilently(
+                        photoFile = file,
+                        latitude = lat,
+                        longitude = lon,
+                        accuracy = acc
+                    )
                 } else {
                     viewModel.onPhotoCaptured(
                         photoFile = file,
@@ -262,11 +269,17 @@ fun WatermarkScreen(
                                 .height(320.dp)
                                 .clip(RoundedCornerShape(16.dp))
                         ) {
-                            val sampleLines = listOf(
-                                presets.dateFormat.displayName,
-                                presets.addressFormat.displayName,
-                                presets.coordinateFormat.displayName
-                            ).filter { it != "Нет" }
+                            val formattedCoord = com.example.photowatermark.data.AndroidPhotoRepository.formatCoordinateText(
+                                presets.coordinateFormat,
+                                currentLat,
+                                currentLon,
+                                currentAccuracy
+                            )
+                            val sampleLines = listOfNotNull(
+                                com.example.photowatermark.data.AndroidPhotoRepository.formatDateText(presets.dateFormat, System.currentTimeMillis()),
+                                com.example.photowatermark.data.AndroidPhotoRepository.formatAddressText(presets.addressFormat, "Молдова"),
+                                formattedCoord
+                            )
 
                             DraggableStampOverlay(
                                 presets = presets,
@@ -395,9 +408,18 @@ fun WatermarkScreen(
 
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text("Примененный формат:", fontWeight = FontWeight.Bold)
-                                Text("• Дата/Время: ${presets.dateFormat.displayName}")
-                                Text("• Адрес: ${presets.addressFormat.displayName}")
-                                Text("• GPS: ${presets.coordinateFormat.displayName}")
+                                val photoDate = com.example.photowatermark.data.AndroidPhotoRepository.formatDateText(photo.presets.dateFormat, photo.timestamp)
+                                val photoAddr = com.example.photowatermark.data.AndroidPhotoRepository.formatAddressText(photo.presets.addressFormat, photo.addressText)
+                                val photoCoord = com.example.photowatermark.data.AndroidPhotoRepository.formatCoordinateText(
+                                    photo.presets.coordinateFormat,
+                                    photo.latitude,
+                                    photo.longitude,
+                                    photo.accuracy
+                                )
+
+                                photoDate?.let { Text("• Дата/Время: $it") }
+                                photoAddr?.let { Text("• Адрес: $it") }
+                                photoCoord?.let { Text("• GPS: $it") }
                                 photo.presets.customText?.let {
                                     Text("• Текст: $it")
                                 }

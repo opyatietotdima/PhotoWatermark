@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * ViewModel для управления обработкой снимков с геоданными и точностью GPS.
+ * ViewModel для управления обработкой снимков с поддержкой фонового сохранения чистой версии.
  */
 class WatermarkViewModel(
     private val processWatermarkPhotoUseCase: ProcessWatermarkPhotoUseCase,
@@ -76,6 +76,26 @@ class WatermarkViewModel(
 
     fun toggleFlash() {
         _isFlashEnabled.update { !it }
+    }
+
+    /**
+     * Фоновое сохранение чистой версии с водяным знаком (без блокировки перехода в холст).
+     */
+    fun saveCleanWatermarkPhotoSilently(
+        photoFile: File,
+        latitude: Double,
+        longitude: Double,
+        accuracy: Float? = null
+    ) {
+        viewModelScope.launch {
+            processWatermarkPhotoUseCase(
+                photoFile = photoFile,
+                latitude = latitude,
+                longitude = longitude,
+                accuracy = accuracy,
+                presets = _presets.value
+            )
+        }
     }
 
     fun onPhotoCaptured(
